@@ -1,0 +1,15 @@
+node_modules/
+.env
+.env.local
+*.log
+coverage/
+.DS_Store
+npm-debug.log*
+
+.env.*
+!.env.example
+
+# Local development and reference files
+assignment_files/
+PROGRESS.md
+docs/INTERVIEW_GUIDE.md

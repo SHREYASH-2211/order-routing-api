@@ -1,0 +1,234 @@
+{
+  "info": {
+    "_postman_id": "71865f5e-beb1-4ad0-9d4b-231fc3a42710",
+    "name": "Furnishka Order Routing API",
+    "description": "Requests for the Furnishka Order Routing API. Start the API with `npm start` before sending requests. The base URL and demo order ID can be changed in collection variables.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Health",
+      "item": [
+        {
+          "name": "Health check",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/health",
+              "host": ["{{baseUrl}}"],
+              "path": ["health"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Fleet",
+      "item": [
+        {
+          "name": "List drivers",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/drivers",
+              "host": ["{{baseUrl}}"],
+              "path": ["drivers"]
+            }
+          }
+        },
+        {
+          "name": "List available drivers",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/drivers?available=true",
+              "host": ["{{baseUrl}}"],
+              "path": ["drivers"],
+              "query": [
+                {
+                  "key": "available",
+                  "value": "true"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "List trucks",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/trucks",
+              "host": ["{{baseUrl}}"],
+              "path": ["trucks"]
+            }
+          }
+        },
+        {
+          "name": "List available trucks",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/trucks?available=true",
+              "host": ["{{baseUrl}}"],
+              "path": ["trucks"],
+              "query": [
+                {
+                  "key": "available",
+                  "value": "true"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Orders",
+      "item": [
+        {
+          "name": "Route one order",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"order_id\": \"{{orderId}}\",\n  \"customer\": \"Postman Demo\",\n  \"pickup_lat\": 28.6139,\n  \"pickup_lon\": 77.209,\n  \"drop_lat\": 28.7,\n  \"drop_lon\": 77.3,\n  \"weight_kg\": 100,\n  \"volume_m3\": 1,\n  \"temp_controlled\": false,\n  \"hazmat\": false,\n  \"priority\": \"express\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/orders/route",
+              "host": ["{{baseUrl}}"],
+              "path": ["orders", "route"]
+            }
+          }
+        },
+        {
+          "name": "Route a batch",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "[\n  {\n    \"order_id\": \"POSTMAN-BATCH-1\",\n    \"customer\": \"Postman Demo\",\n    \"pickup_lat\": 28.6139,\n    \"pickup_lon\": 77.209,\n    \"drop_lat\": 28.7,\n    \"drop_lon\": 77.3,\n    \"weight_kg\": 100,\n    \"volume_m3\": 1,\n    \"temp_controlled\": false,\n    \"hazmat\": false,\n    \"priority\": \"express\"\n  },\n  {\n    \"order_id\": \"POSTMAN-BATCH-2\",\n    \"customer\": \"Postman Demo\",\n    \"pickup_lat\": 28.6139,\n    \"pickup_lon\": 77.209,\n    \"drop_lat\": 28.7,\n    \"drop_lon\": 77.3,\n    \"weight_kg\": 200,\n    \"volume_m3\": 2,\n    \"temp_controlled\": false,\n    \"hazmat\": false,\n    \"priority\": \"standard\"\n  }\n]",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/orders/route-batch",
+              "host": ["{{baseUrl}}"],
+              "path": ["orders", "route-batch"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Assignments",
+      "item": [
+        {
+          "name": "List all assignments",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/assignments",
+              "host": ["{{baseUrl}}"],
+              "path": ["assignments"]
+            }
+          }
+        },
+        {
+          "name": "List open assignments",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/assignments?status=open",
+              "host": ["{{baseUrl}}"],
+              "path": ["assignments"],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "open"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get demo assignment",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/assignments/{{orderId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["assignments", "{{orderId}}"]
+            }
+          }
+        },
+        {
+          "name": "Cancel demo assignment",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "description": "Cancels the open demo assignment and releases its driver and truck. Run Route one order first. Change orderId if the existing assignment has already been completed or cancelled.",
+            "url": {
+              "raw": "{{baseUrl}}/assignments/{{orderId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["assignments", "{{orderId}}"]
+            }
+          }
+        },
+        {
+          "name": "Complete demo assignment",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "description": "Completes the open demo assignment and records its estimated hours. Run Route one order first. Change orderId if the existing assignment has already been completed or cancelled.",
+            "url": {
+              "raw": "{{baseUrl}}/assignments/{{orderId}}/complete",
+              "host": ["{{baseUrl}}"],
+              "path": ["assignments", "{{orderId}}", "complete"]
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:3000",
+      "type": "string"
+    },
+    {
+      "key": "orderId",
+      "value": "POSTMAN-DEMO-1",
+      "type": "string"
+    }
+  ]
+}

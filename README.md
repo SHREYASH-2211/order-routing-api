@@ -1,92 +1,274 @@
 # Furnishka Order Routing API
 
-A Node.js/Express service that assigns a valid driver and truck to delivery orders and stores fleet and assignment state in PostgreSQL.
+![Node.js](https://img.shields.io/badge/Node.js-18+-339933?logo=node.js&logoColor=white)
+![Express](https://img.shields.io/badge/Express-4.x-000000?logo=express&logoColor=white)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-15+-4169E1?logo=postgresql&logoColor=white)
+![Tests](https://img.shields.io/badge/tests-Jest-C21325?logo=jest&logoColor=white)
 
-## Requirements and setup
+A production-minded order routing service that validates delivery requests, matches them to an available driver and truck, and persists assignments in PostgreSQL.
+
+The service handles routing constraints, express-order priority, batch requests, duplicate retries, concurrent reservations, and assignment lifecycle operations.
+
+## Features
+
+- **Deterministic routing** across distance, capacity, specialist equipment, driver rating, and order priority
+- **Transactional reservations** that prevent a driver or truck from receiving two open assignments
+- **Idempotent retries** for repeated order IDs
+- **Batch routing** with express-first processing and independent per-order outcomes
+- **Assignment lifecycle** for open, completed, and cancelled deliveries
+- **CSV loading** with validation, duplicate detection, and clear rejected-row reports
+- **Isolated integration testing** against a dedicated PostgreSQL database
+
+## Tech Stack
+
+| Area | Technology |
+| --- | --- |
+| Runtime | Node.js |
+| Web framework | Express |
+| Database | PostgreSQL |
+| Database driver | `pg` |
+| Validation | Zod |
+| Unit and API testing | Jest, Supertest |
+
+## Project Structure
+
+```text
+src/
+  controllers/       HTTP request handlers
+  repositories/      PostgreSQL queries and transactions
+  services/          Routing and order orchestration
+  validators/        Request validation
+  utils/             Haversine and trip calculations
+database/
+  schema.sql         Tables and assignment constraints
+data/
+  *.csv              Initial fleet and order data
+scripts/
+  init-db.js         Initialize the database schema
+  seed.js            Validate and load CSV data
+  route-samples.js   Route sample orders through the running API
+tests/
+  unit/              Routing, validation, and controller tests
+  integration/       Database-backed API tests
+```
+
+## Getting Started
+
+### Prerequisites
 
 - Node.js 18 or newer
-- PostgreSQL 15 or newer (verified with PostgreSQL 18.3)
+- PostgreSQL 15 or newer
+- `npm`
 
-Install dependencies and configure a local database:
+### 1. Install dependencies
 
-```sh
+```bash
 npm install
+```
+
+### 2. Configure the environment
+
+```bash
 cp .env.example .env
-# Set DB_USER (and DB_PASSWORD if your local PostgreSQL role requires one).
-# Run this only if order_routing_db does not already exist:
+```
+
+Update `.env` for your PostgreSQL installation:
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `DB_HOST` | `/tmp` | PostgreSQL host or Unix socket directory |
+| `DB_PORT` | `5432` | PostgreSQL port |
+| `DB_NAME` | `order_routing_db` | Application database |
+| `DB_USER` | System user | PostgreSQL role |
+| `DB_PASSWORD` | Empty | PostgreSQL password |
+| `DB_POOL_MAX` | `20` | Maximum pool connections |
+| `PORT` | `3000` | API port |
+| `NODE_ENV` | `development` | Runtime environment |
+
+On macOS installations with PostgreSQL listening over TCP, set `DB_HOST=localhost`.
+
+### 3. Create and initialize the database
+
+Create the application database if it does not already exist:
+
+```bash
 createdb order_routing_db
+```
+
+Create the schema:
+
+```bash
 npm run init-db
+```
+
+Load the supplied CSV data:
+
+```bash
 npm run seed
 ```
 
-`.env` supports `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_POOL_MAX`, `PORT`, and `NODE_ENV`. The connection pool defaults to 20 connections. On macOS Homebrew PostgreSQL, `/tmp` is the default Unix socket directory; set `DB_HOST=localhost` if using TCP.
+> [!WARNING]
+> Seeding truncates the assignment, order, truck, and driver tables in `DB_NAME`. It is intended for disposable development databases only.
 
-`npm run init-db` creates or updates the schema. `npm run seed` validates all three CSV files, prints each rejected line and reason, and loads only valid rows. The provided data intentionally includes a zero-weight/volume order and a duplicate order ID; these are rejected. **Seeding truncates the assignment, order, truck, and driver tables in the configured database.** Use it only to restore disposable development data; never point it at a database containing data you need to keep. CSV source files are never modified.
+### 4. Start the API
 
-The other unusual rows remain valid input records but are not always routable: O0026 exceeds every truck's weight capacity, O0027 requires both refrigeration and hazmat approval, and O0029's long trip estimate exceeds the driver's daily-hour limit. D001 and D002 are off duty, two truck rows are in maintenance, and duplicate driver names are permitted because IDs are the fleet keys.
-
-Start the service with `npm start` (or `npm run dev`). Health check: `GET http://localhost:3000/health`.
-
-## API
-
-Every request and response uses JSON. Coordinates are decimal degrees; cargo weight is kg and volume is m³. Orders require `order_id`, `customer`, `pickup_lat`, `pickup_lon`, `drop_lat`, `drop_lon`, `weight_kg`, `volume_m3`, `temp_controlled`, `hazmat`, and `priority` (`express` or `standard`).
-
-### Health and fleet
-
-```sh
-curl http://localhost:3000/health
-curl 'http://localhost:3000/drivers?available=true'
-curl 'http://localhost:3000/trucks?available=true'
+```bash
+npm start
 ```
 
-`GET /drivers` and `GET /trucks` list the current fleet. Add `?available=true` to exclude off-duty/already-assigned drivers and unavailable/already-assigned trucks.
+For automatic restarts during development:
 
-### Route one order
+```bash
+npm run dev
+```
 
-```sh
+Verify the service:
+
+```bash
+curl http://localhost:3000/health
+```
+
+```json
+{
+  "status": "ok",
+  "timestamp": "2026-12-17T14:10:57.453Z"
+}
+```
+
+## API Overview
+
+All request and response bodies use JSON.
+
+| Method | Endpoint | Description |
+| --- | --- | --- |
+| `GET` | `/health` | Health check |
+| `GET` | `/drivers` | List drivers; add `?available=true` |
+| `GET` | `/trucks` | List trucks; add `?available=true` |
+| `POST` | `/orders/route` | Route one order |
+| `POST` | `/orders/route-batch` | Route a batch of orders |
+| `GET` | `/assignments` | List assignments; optionally filter by `status` |
+| `GET` | `/assignments/:order_id` | Get an assignment |
+| `DELETE` | `/assignments/:order_id` | Cancel an open assignment |
+| `POST` | `/assignments/:order_id/complete` | Complete an open assignment |
+
+### Route a single order
+
+```bash
 curl -X POST http://localhost:3000/orders/route \
-  -H 'Content-Type: application/json' \
+  -H "Content-Type: application/json" \
   -d '{
-    "order_id":"WEB-1001",
-    "customer":"Northwind",
-    "pickup_lat":28.6139,"pickup_lon":77.209,
-    "drop_lat":28.7,"drop_lon":77.3,
-    "weight_kg":100,"volume_m3":1,
-    "temp_controlled":false,"hazmat":false,"priority":"express"
+    "order_id": "WEB-1001",
+    "customer": "Northwind",
+    "pickup_lat": 28.6139,
+    "pickup_lon": 77.2090,
+    "drop_lat": 28.7000,
+    "drop_lon": 77.3000,
+    "weight_kg": 100,
+    "volume_m3": 1,
+    "temp_controlled": false,
+    "hazmat": false,
+    "priority": "express"
   }'
 ```
 
-Success returns the order, chosen driver and truck, depot, total distance, estimated hours, assignment state, and an explanation of the selection. Invalid input returns `400`; valid but unroutable orders return `422` with the blocking rule and reason. Repeating an identical order returns the existing assignment (HTTP `200`, `idempotent: true`); reusing its ID with changed details returns `409`.
+A successful response contains the persisted order, selected driver and truck, depot, distance, estimated trip hours, assignment status, and routing explanation.
+
+| Status | Meaning |
+| --- | --- |
+| `200` | Order routed or an identical retry returned |
+| `400` | Missing or invalid request data |
+| `409` | Order ID reused with different details |
+| `422` | Valid order could not satisfy routing rules |
+| `500` | Unexpected database or server failure |
+
+Repeating the exact same order returns the existing assignment with `idempotent: true`.
 
 ### Route a batch
 
-`POST /orders/route-batch` accepts a non-empty JSON array of orders using the same schema. Express orders are processed first, preserving original order within each priority. It returns `207 Multi-Status`, per-order outcomes, and succeeded/failed counts.
-
-```sh
+```bash
 curl -X POST http://localhost:3000/orders/route-batch \
-  -H 'Content-Type: application/json' \
-  -d '[{"order_id":"BATCH-1","customer":"Northwind","pickup_lat":28.6139,"pickup_lon":77.209,"drop_lat":28.7,"drop_lon":77.3,"weight_kg":100,"volume_m3":1,"temp_controlled":false,"hazmat":false,"priority":"express"}]'
+  -H "Content-Type: application/json" \
+  -d '[
+    {
+      "order_id": "BATCH-1",
+      "customer": "Northwind",
+      "pickup_lat": 28.6139,
+      "pickup_lon": 77.2090,
+      "drop_lat": 28.7000,
+      "drop_lon": 77.3000,
+      "weight_kg": 100,
+      "volume_m3": 1,
+      "temp_controlled": false,
+      "hazmat": false,
+      "priority": "express"
+    }
+  ]'
 ```
 
-### Assignments and delivery lifecycle
+The batch response uses `207 Multi-Status` and includes a result for every order. Express orders are processed first, while original order is preserved within each priority level. One unroutable order does not stop the rest of the batch.
 
-```sh
-curl http://localhost:3000/assignments
-curl 'http://localhost:3000/assignments?status=open'
+### Manage assignments
+
+```bash
+# List open assignments
+curl "http://localhost:3000/assignments?status=open"
+
+# Retrieve one assignment
 curl http://localhost:3000/assignments/WEB-1001
+
+# Cancel an open assignment
 curl -X DELETE http://localhost:3000/assignments/WEB-1001
+
+# Complete an open assignment
 curl -X POST http://localhost:3000/assignments/WEB-1001/complete
 ```
 
-Listing supports an optional `status` filter (`open`, `completed`, or `cancelled`). Lookup returns `404` when no assignment exists. Cancelling an open assignment marks it cancelled and releases its resources; completing one marks it delivered, adds its estimated trip hours to the driver's daily total, and releases the resources. Invalid state transitions return `409`. Both lifecycle operations are transactional.
+Supported assignment statuses are `open`, `completed`, and `cancelled`.
 
-## Routing rules and choice
+- Cancelling releases the driver and truck.
+- Completing adds the estimated trip hours to the driver's daily total and releases the resources.
+- Invalid lifecycle transitions return `409 Conflict`.
 
-The router enforces all eight assignment constraints: available/unassigned truck and on-duty/unassigned driver; weight and volume capacity; refrigeration; both hazmat approvals; HMV licence for GVW above 7,500 kg; same depot; no more than nine daily driving hours; and pickup within 100 km of that depot. Trip distance is depot-to-pickup plus pickup-to-drop haversine distance (Earth radius 6,371 km). Estimated hours are distance / 40 km/h + 0.5 handling hours.
+## Use the API with Postman
 
-For valid pairs, lower score wins:
+The repository includes an importable Postman collection: [`Furnishka-Order-Routing-API.postman_collection.json`](./Furnishka-Order-Routing-API.postman_collection.json).
 
-```
+1. Start the API with `npm start` and make sure PostgreSQL is running and seeded.
+2. In Postman, choose **Import** and select the collection JSON file above.
+3. Run **Health → Health check** to confirm the API is reachable.
+4. Try requests under **Fleet** to inspect drivers and trucks.
+5. Send **Orders → Route one order** to create an assignment, then use **Assignments → Get demo assignment** to inspect it.
+6. To finish the demo, send either **Cancel demo assignment** or **Complete demo assignment**.
+
+The collection has two variables: `baseUrl` defaults to `http://localhost:3000`, and `orderId` defaults to `POSTMAN-DEMO-1`. The route request uses `orderId`; the get, cancel, and complete requests use the same value.
+
+> [!NOTE]
+> An assignment can be cancelled or completed only while it is open. Each action can be performed only once. To repeat the demo, change `orderId` in the collection variables to a new unique value, send **Route one order** first, and then perform one lifecycle action. Retrying an order with the same ID returns its existing assignment; it does not reopen a cancelled or completed assignment.
+
+## Routing Rules
+
+An order can be assigned only when every hard constraint passes:
+
+1. The truck is available and is not already assigned.
+2. The driver is on duty and is not already assigned.
+3. Cargo weight and volume fit the truck.
+4. Refrigerated cargo has a reefer truck.
+5. Hazmat cargo requires hazmat approval for both resources.
+6. GVW above 7,500 kg requires an HMV licence.
+7. The driver and truck share the same depot.
+8. The estimated trip stays within nine daily driving hours.
+9. The pickup is within 100 km of the assigned depot.
+
+Distances use the haversine formula with a 6,371 km Earth radius:
+
+- **Trip distance:** depot to pickup + pickup to drop
+- **Estimated hours:** trip distance / 40 km/h + 0.5 handling hour
+
+### Candidate scoring
+
+Lower scores are preferred. The final score is rounded to three decimals, with deterministic tie-breaking by ascending driver ID and then truck ID.
+
+```text
 depot-to-pickup km
 + 0.001 × unused truck kg capacity
 + 1 × unused truck m³ capacity
@@ -96,35 +278,47 @@ depot-to-pickup km
 + express: additional 0.1 × (5 - driver rating)
 ```
 
-The score is rounded to three decimals; ties use ascending driver ID, then truck ID. This favours nearby pickups, appropriately sized equipment, and well-rated drivers while avoiding specialist equipment when it is not required. Express gets an additional preference for better-rated drivers.
+This favors nearby assignments, suitably sized equipment, specialist equipment only when needed, and better-rated drivers.
 
-## Concurrency, persistence, and input assumptions
+## Concurrency and Persistence
 
-- An order-ID advisory transaction lock makes simultaneous retries for one order idempotent.
-- Candidate driver and truck rows are locked in a consistent order, checked again inside the transaction, and additionally protected by partial unique indexes on open assignments. Conflicting reservations retry against fresh availability.
-- A batch is sequential, express-first, and allows partial success. An individual unroutable order does not abort the rest.
-- Request validation rejects missing fields, wrong types, whitespace-only or overlong database strings, out-of-range coordinates, non-positive cargo, and unknown priority. Malformed JSON returns `400`; unexpected database failures return a generic `500` without exposing internal details.
-- CSV duplicates are rejected after the first valid occurrence. This synthetic input is treated as initial state; rejected records are reported, not silently coerced.
-- Assignment state and completed driver hours survive service restarts because PostgreSQL is the source of truth. In-memory request work is not persisted before a successful transaction.
+The service uses PostgreSQL as the source of truth for fleet and assignment state.
 
-## Tests and sample data
+- Advisory order locks serialize retries for the same order ID.
+- Selected resource rows are locked in a consistent order.
+- Availability is rechecked inside the assignment transaction.
+- Partial unique indexes prevent duplicate open assignments.
+- Failed races retry against the latest availability.
+- Lifecycle changes and driver-hour updates run in transactions.
 
-Create the isolated QA test database once, then run all unit and API integration tests:
+## Input and Seed Behavior
 
-```sh
-# Run only if furnishka_qa_audit does not already exist:
+The API rejects malformed or incomplete JSON, missing fields, wrong types, whitespace-only strings, out-of-range coordinates, non-positive cargo values, and unsupported priorities.
+
+The seed script validates all three CSV files before inserting valid rows:
+
+- Repeated IDs are rejected after the first valid occurrence.
+- Invalid and duplicate rows are reported to the terminal.
+- Source CSV files are never modified.
+- Valid records that cannot be routed may remain in the database as realistic edge cases.
+
+## Testing
+
+Create the isolated QA database once:
+
+```bash
 createdb furnishka_qa_audit
 npm test
 ```
 
-Integration tests verify the connected database name before clearing and repopulating only `furnishka_qa_audit`; they refuse to run if the configured application database has that name. They never touch `order_routing_db`. The test pool is intentionally limited to one connection to catch queries that accidentally acquire a second connection while holding a transaction client.
+The test setup refuses to run if `DB_NAME` is `furnishka_qa_audit`, preventing tests from clearing the application database. Integration tests use a one-connection pool to detect transactions that accidentally request a second connection.
 
-With the API running and the main database seeded, route all order rows in the source CSV through the service:
+To route the supplied sample orders through a running, seeded API:
 
-```sh
+```bash
 npm run route-samples
 ```
 
-## Next steps
+## Production Considerations
 
-For production use, add authentication and authorization, structured request logging and metrics, configurable routing weights, explicit daily driver-hour rollover, schema migrations, and load tests against a managed PostgreSQL instance.
+Before deploying, add authentication and authorization, structured logging and metrics, database migrations, configurable routing weights, daily driver-hour rollover, rate limiting, and managed PostgreSQL backups and monitoring.
